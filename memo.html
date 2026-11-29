@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LaunchGuard Pro — Study v2 Registration Memo (Devnet)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; line-height: 1.5; }
+  code { word-break: break-all; }
+  button { font-size: 16px; padding: 10px 18px; margin: 6px 6px 6px 0; cursor: pointer; }
+  #log { white-space: pre-wrap; background: #111; color: #ddd; padding: 12px; border-radius: 8px; min-height: 120px; }
+</style>
+</head>
+<body>
+<h1>Study v2 registration memo</h1>
+<p>This page sends ONE Solana <strong>devnet</strong> transaction containing a single memo instruction with the exact text below. It moves no funds (network fee only, paid in devnet SOL). Your wallet signs; this page never sees any key.</p>
+<p><strong>Memo text:</strong><br><code id="memoText"></code></p>
+<button id="connectBtn">1. Connect Phantom</button>
+<button id="airdropBtn" disabled>2. Airdrop devnet SOL (if balance is 0)</button>
+<button id="sendBtn" disabled>3. Send memo transaction</button>
+<p id="info">Wallet: not connected</p>
+<div id="log"></div>
+
+<script src="https://unpkg.com/@solana/web3.js@1.98.0/lib/index.iife.min.js"></script>
+<script>
+const MEMO_TEXT = "LaunchGuard Pro study v2 registration bundle SHA-256: c4c55c1abce73e8a17889ccd188087388b4548325a4290d55e34a06acef74ff0";
+const MEMO_PROGRAM_ID = new solanaWeb3.PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
+document.getElementById("memoText").textContent = MEMO_TEXT;
+
+const logEl = document.getElementById("log");
+const infoEl = document.getElementById("info");
+function log(msg) { logEl.textContent += msg + "\n"; }
+
+const connection = new solanaWeb3.Connection(solanaWeb3.clusterApiUrl("devnet"), "confirmed");
+let provider = null;
+let pubkey = null;
+
+async function refreshInfo() {
+  if (!pubkey) { infoEl.textContent = "Wallet: not connected"; return; }
+  const bal = await connection.getBalance(pubkey);
+  infoEl.textContent = "Wallet: " + pubkey.toBase58() + " | devnet balance: " + (bal / 1e9) + " SOL";
+  document.getElementById("sendBtn").disabled = bal === 0;
+  document.getElementById("airdropBtn").disabled = bal !== 0;
+}
+
+document.getElementById("connectBtn").onclick = async () => {
+  try {
+    provider = (window.phantom && window.phantom.solana) || window.solana;
+    if (!provider) { log("Phantom not found. Open this page in Chrome with the Phantom extension, set to Testnet/devnet mode."); return; }
+    const resp = await provider.connect();
+    pubkey = resp.publicKey;
+    log("Connected: " + pubkey.toBase58());
+    await refreshInfo();
+  } catch (e) { log("Connect error: " + e.message); }
+};
+
+document.getElementById("airdropBtn").onclick = async () => {
+  try {
+    log("Requesting devnet airdrop...");
+    const sig = await connection.requestAirdrop(pubkey, 5e8);
+    await connection.confirmTransaction(sig, "confirmed");
+    log("Airdrop done: " + sig);
+    await refreshInfo();
+  } catch (e) { log("Airdrop error (faucet may be rate-limited, try again in a minute): " + e.message); }
+};
+
+document.getElementById("sendBtn").onclick = async () => {
+  try {
+    const ix = new solanaWeb3.TransactionInstruction({
+      keys: [{ pubkey: pubkey, isSigner: true, isWritable: false }],
+      programId: MEMO_PROGRAM_ID,
+      data: new TextEncoder().encode(MEMO_TEXT)
+    });
+    const tx = new solanaWeb3.Transaction().add(ix);
+    tx.feePayer = pubkey;
+    tx.recentBlockhash = (await connection.getLatestBlockhash()).blockhash;
+    log("Asking Phantom to sign and send...");
+    const result = await provider.signAndSendTransaction(tx);
+    const signature = result.signature;
+    log("Sent. Signature: " + signature);
+    await connection.confirmTransaction(signature, "confirmed");
+    log("Confirmed on devnet.");
+    log("Explorer: https://explorer.solana.com/tx/" + signature + "?cluster=devnet");
+  } catch (e) { log("Send error: " + e.message); }
+};
+</script>
+</body>
+</html>
